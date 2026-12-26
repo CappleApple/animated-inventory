@@ -53,9 +53,9 @@ abstract class ContainerScreenMixin {
     private void animatedinventory$click(MouseButtonEvent event, boolean doubleClick, CallbackInfoReturnable<Boolean> cir) {
         ClientRuntime.INSTANCE.clickPre((AbstractContainerScreen<?>)(Object)this, event.x(), event.y());
     }
-    @Inject(method = "extractRenderState", at = @At(value = "INVOKE",
-        target = "Lnet/minecraft/client/gui/screens/inventory/AbstractContainerScreen;extractCarriedItem(Lnet/minecraft/client/gui/GuiGraphicsExtractor;II)V"))
-    private void animatedinventory$foreground(GuiGraphicsExtractor graphics, int x, int y, float delta, CallbackInfo ci) {
+    // Recipe-book screens bypass the base extractRenderState but share this pre-cursor boundary.
+    @Inject(method = "extractCarriedItem", at = @At("HEAD"))
+    private void animatedinventory$foreground(GuiGraphicsExtractor graphics, int x, int y, CallbackInfo ci) {
         var runtime = ClientRuntime.INSTANCE;
         graphics.nextStratum();
         runtime.foreground(graphics, (AbstractContainerScreen<?>)(Object)this);

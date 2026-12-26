@@ -1,5 +1,11 @@
 # Validation: Minecraft 26.2 NeoForge
 
+## Shift-click regression in 1.1.2
+
+All 102 unit tests passed. The client checked for exactly one item drawn between the inventory grid and hotbar during a shift-click. It tested both directions in Survival and a transfer to the hotbar on the Survival Inventory tab in Creative. The integrated server confirmed the resulting counts.
+
+## 1.1.1 validation
+
 Validated on **September 20, 2026** with **Animated Inventory 1.1.1**, **NeoForge 26.2.0.88** and **Java 25**. The loader matches the [official NeoForge 26.2 ModDevGradle template](https://github.com/NeoForgeMDKs/MDK-26.2-ModDevGradle/blob/main/gradle.properties) checked on that date.
 
 | Check | Result | Evidence |

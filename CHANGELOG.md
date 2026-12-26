@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.2 - 2026-12-25
+
+### Fixed
+
+- Fixed items disappearing during shift-click transfers between the inventory and hotbar. Moving items now stay visible on screens with a recipe book.
+- Fixed missing item animations on the Survival Inventory tab in Creative mode.
+
 ## 1.1.1 - 2026-09-20
 
 ### Fixed

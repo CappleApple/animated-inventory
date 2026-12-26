@@ -2,11 +2,11 @@
 
 Animated Inventory animates item pickup, placement, quick move, merging, splitting and crafting while Minecraft's real menu state updates normally. It also animates hotbar selection, item emphasis and container screen transitions, with adjustable timing and reduced motion.
 
-This branch builds **version 1.1.1 for Minecraft 26.2 NeoForge**. The original NeoForge 1.21.1 version remains on `main`.
+This branch builds **version 1.1.2 for Minecraft 26.2 NeoForge**. The original NeoForge 1.21.1 version remains on `main`.
 
 ## Installation
 
-Minecraft **26.2**, **NeoForge 26.2.0.88**, and **Java 25**. Install `animatedinventory-neoforge-26.2-1.1.1.jar` in the client's `mods` directory. A server installation is not required.
+Minecraft **26.2**, **NeoForge 26.2.0.88**, and **Java 25**. Install `animatedinventory-neoforge-26.2-1.1.2.jar` in the client's `mods` directory. A server installation is not required.
 
 ## Configuration
 
@@ -32,7 +32,7 @@ Use **JDK 25** to run the build. The wrapper pins **Gradle 9.5.1** and the build
 .\gradlew.bat test build
 ```
 
-The installable jar is `build/libs/animatedinventory-neoforge-26.2-1.1.1.jar`. Source jars are for development.
+The installable jar is `build/libs/animatedinventory-neoforge-26.2-1.1.2.jar`. Source jars are for development.
 
 ## Validation
 
