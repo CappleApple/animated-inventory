@@ -1,5 +1,11 @@
 # Validation: Minecraft 1.20.1 Fabric
 
+## Shift-click regression in 1.1.2
+
+All 100 unit tests passed. The client shift-clicked 32 iron ingots into the hotbar in Survival and on the Survival Inventory tab in Creative. It checked the rendered item position between rows. The integrated server confirmed both transfers.
+
+## 1.1.1 validation
+
 Validated on **September 20, 2026** with Animated Inventory **1.1.1**, Fabric Loader **0.19.5** and **Java 17**. The loader is the stable version recommended by Fabric's metadata for this Minecraft release. The bundled resource loader is `0.11.12+fb82e9d777`, from Fabric API `0.92.12+1.20.1`. See the [build configuration](../build.gradle).
 
 | Check | Result | Evidence |

@@ -10,6 +10,8 @@ import net.fabricmc.api.ClientModInitializer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.Difficulty;
@@ -27,7 +29,8 @@ import java.util.concurrent.*;
 public final class ClientSmoke implements ClientModInitializer {
     private static long started;
     private static int stage, age, scenario, phase;
-    private static InventoryScreen screen;
+    private static AbstractContainerScreen<?> screen;
+    private static boolean quickMoveRendered;
     private static CompletableFuture<?> seed;
     private static String capture;
     public static boolean shiftInput;
@@ -87,7 +90,7 @@ public final class ClientSmoke implements ClientModInitializer {
                     require(runtime.canAnimateSlot(screen, screen.getMenu().getSlot(9)), "native slot rendering owns inventory items");
                     runtime.invalidate(screen, false);
                     ClientConfig.ENABLED.set(scenario != 9); ClientConfig.REDUCE_MOTION.set(scenario == 10);
-                    if (scenario == 6) { shiftInput = true; try { click(9, 0); } finally { shiftInput = false; } }
+                    if (scenario == 6) shiftClick();
                     else if (scenario == 7) { pointer(9); screen.keyPressed(GLFW.GLFW_KEY_1, 0, 0); }
                     else if (scenario == 11) { press(9, 0); drag(9); drag(10); }
                     else click(scenario == 8 ? 0 : 9, scenario == 2 || scenario == 3 ? 1 : 0);
@@ -102,11 +105,13 @@ public final class ClientSmoke implements ClientModInitializer {
                         if (scenario == 8) require(runtime.animations.active().stream().anyMatch(a -> a.transition.type() == com.cappleapple.animatedinventory.api.animation.TransitionType.CRAFT), "crafting consumes ingredients through the result-slot hook");
                         if (scenario == 10) require(runtime.animations.active().stream().allMatch(a -> a.duration <= 60_000_000L && a.source.equals(a.destination)), "reduced motion uses stationary fades at most 60 ms");
                     }
-                    capture = String.format("%02d-%s", scenario + 1, NAMES[scenario]); phase = 4;
+                    if (scenario != 6) capture = String.format("%02d-%s", scenario + 1, NAMES[scenario]);
+                    phase = 4;
                 } else if (phase == 3) {
                     require(previewRendered, "native drag preview rendered six items while logical destination was empty");
                     release(10, 0); checkCounts("immediate"); phase = 4;
                 } else if (phase == 4) {
+                    if (scenario == 6) require(quickMoveRendered, "survival shift-click draws the stack between the inventory and hotbar");
                     checkCounts("server synchronized");
                     seed = mc.getSingleplayerServer().submit(() -> {
                         var serverPlayer = mc.getSingleplayerServer().getPlayerList().getPlayer(mc.player.getUUID());
@@ -145,6 +150,45 @@ public final class ClientSmoke implements ClientModInitializer {
             } else if (stage == 7) {
                 if (ConfigValidation.tick()) stage = 8;
             } else if (stage == 8) {
+                mc.setScreen(null);
+                seed = mc.getSingleplayerServer().submit(() -> {
+                    var player = mc.getSingleplayerServer().getPlayerList().getPlayer(mc.player.getUUID());
+                    player.setGameMode(GameType.CREATIVE);
+                    player.getInventory().clearContent();
+                    player.inventoryMenu.getSlot(9).set(new ItemStack(Items.IRON_INGOT, 32));
+                    player.inventoryMenu.broadcastFullState();
+                });
+                stage = 9;
+            } else if (stage == 9) {
+                if (!seed.isDone()) return;
+                seed.join();
+                if (!mc.player.isCreative() || !mc.player.inventoryMenu.getSlot(9).getItem().is(Items.IRON_INGOT)) return;
+                var creative = new CreativeModeInventoryScreen(mc.player, mc.player.connection.enabledFeatures(), false);
+                screen = creative;
+                mc.setScreen(screen);
+                // Click the lower-right player inventory tab, then let its wrapped slots render.
+                var access = (ContainerScreenAccess) screen;
+                int x = access.animatedinventory$left() + 182, y = access.animatedinventory$top() + 150;
+                screen.mouseClicked(x, y, 0);
+                screen.mouseReleased(x, y, 0);
+                require(creative.isInventoryOpen(), "creative player inventory tab opened");
+                stage = 10;
+            } else if (stage == 10) {
+                shiftClick();
+                require(screen.getMenu().getSlot(9).getItem().isEmpty() && screen.getMenu().getSlot(36).getItem().getCount() == 32,
+                    "creative shift-click transfers the stack immediately");
+                stage = 11;
+            } else if (stage == 11) {
+                require(quickMoveRendered, "creative shift-click draws the stack between the inventory and hotbar");
+                seed = mc.getSingleplayerServer().submit(() -> {
+                    var menu = mc.getSingleplayerServer().getPlayerList().getPlayer(mc.player.getUUID()).inventoryMenu;
+                    var stack = menu.getSlot(36).getItem();
+                    return menu.getSlot(9).getItem().isEmpty() && stack.is(Items.IRON_INGOT) && stack.getCount() == 32;
+                });
+                stage = 12;
+            } else if (stage == 12) {
+                if (!seed.isDone()) return;
+                require(Boolean.TRUE.equals(seed.join()), "integrated server confirmed creative shift-click");
                 pass("complete"); stage = 99; mc.stop();
             }
         } catch (Throwable error) {
@@ -184,6 +228,24 @@ public final class ClientSmoke implements ClientModInitializer {
     private static void release(int i, int b) { screen.mouseReleased(x(i), y(i), b); }
     private static void drag(int i) { pointer(i); screen.mouseDragged(x(i), y(i), 0, 18, 0); }
     private static void click(int i, int b) { press(i, b); release(i, b); }
+    private static void shiftClick() throws Exception {
+        quickMoveRendered = false;
+        shiftInput = true;
+        try { click(9, 0); } finally { shiftInput = false; }
+        require(ClientRuntime.INSTANCE.animations.active().stream().anyMatch(a ->
+            "slot:9".equals(a.transition.sourceId()) && "slot:36".equals(a.transition.destinationId())),
+            (screen instanceof CreativeModeInventoryScreen ? "creative" : "survival") + " shift-click starts a transfer from slot 9 to 36");
+    }
+    public static void item(GuiGraphics graphics, ItemStack stack, int x, int y) {
+        if (quickMoveRendered || !(stage == 2 && scenario == 6 && phase == 4 || stage == 11)
+                || !stack.is(Items.IRON_INGOT) || stack.getCount() != 32) return;
+        var center = graphics.pose().last().pose().transformPosition(x + 8, y + 8, 0, new org.joml.Vector3f());
+        // Sample the transformed model between rows, away from both native slots.
+        if (Math.abs(center.x() - x(9)) < 1 && center.y() > y(9) + 12 && center.y() < y(36) - 12) {
+            quickMoveRendered = true;
+            capture = stage == 11 ? "20-creative-quick-move" : "07-quick-move";
+        }
+    }
     static void capture(String name) { capture = name; }
     public static void hotbar(float translation) { if (stage == 4 && Math.abs(translation) > .01) hotbarRendered = true; }
     public static void decoration(ItemStack stack) { if (scenario == 11 && phase == 3 && stack.is(Items.APPLE) && stack.getCount() == 6) previewRendered = true; }
