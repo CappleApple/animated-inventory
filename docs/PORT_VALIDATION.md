@@ -1,5 +1,11 @@
 # Validation: Minecraft 26.2 Fabric
 
+## Shift-click regression in 1.1.2
+
+All 105 unit tests passed. The client checked for exactly one item drawn between the inventory grid and hotbar during a shift-click. It tested both directions in Survival and a transfer to the hotbar on the Survival Inventory tab in Creative. The integrated server confirmed the resulting counts.
+
+## 1.1.1 validation
+
 Validated on **September 20, 2026** with **Animated Inventory 1.1.1**, **Fabric Loader 0.19.5** and **Java 25**.
 
 The loader matches the recommendation returned by the [official Fabric CLI](https://fabricmc.net/develop/cli/) for this Minecraft version. The bundled Fabric Resource Loader v1 **2.0.13+9edec1269e** and Fabric API Base **2.0.4+ece063239e** come from its recommended **Fabric API 0.161.0+26.2** release. A separate Fabric API installation is not required.

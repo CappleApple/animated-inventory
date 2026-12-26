@@ -4,10 +4,14 @@ import com.cappleapple.animatedinventory.api.animation.Bounds;
 import com.cappleapple.animatedinventory.api.animation.TransitionType;
 import com.cappleapple.animatedinventory.client.*;
 import com.cappleapple.animatedinventory.client.animation.HotbarAnimation;
+import com.cappleapple.animatedinventory.client.render.TextureCompositor;
 import com.cappleapple.animatedinventory.mixin.ContainerScreenAccess;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.client.renderer.state.gui.GuiItemRenderState;
 import net.minecraft.world.inventory.*;
 import net.minecraft.world.item.*;
 import java.lang.reflect.Field;
@@ -17,6 +21,7 @@ import java.util.Set;
 /** Native client menus in a disposable integrated world; local menu mutations are not network assertions. */
 public final class GameplayValidation {
     private static InventoryScreen screen;
+    private static CreativeModeInventoryScreen creative;
     private static int step;
     private static long next, previewHandle;
     private static java.util.concurrent.CompletableFuture<Void> serverWork;
@@ -59,6 +64,7 @@ public final class GameplayValidation {
                 animated("quick move");
             }
             case 5 -> {
+                checkTransferFrame(screen, slot(9), slot(36));
                 clear(); slot(9).set(new ItemStack(Items.DIAMOND, 3)); mc.player.getInventory().setItem(0, new ItemStack(Items.STONE, 5)); rebase();
                 interact(slot(9), 0, ContainerInput.SWAP);
                 require(slot(9).getItem().is(Items.STONE) && slot(9).getItem().getCount() == 5
@@ -166,50 +172,110 @@ public final class GameplayValidation {
                 require(slot(9).getItem().isEmpty() && inventory(0).getCount() == 20, "real shift-click predicts quick-move counts immediately");
                 animated("real shift-click");
             }
-            case 20 -> onServer(player -> {
-                serverRequire(player.getInventory().getItem(9).isEmpty() && player.getInventory().getItem(0).getCount() == 20,
-                    "integrated server confirmed real shift-click result");
-                resetServer(player);
-                player.inventoryMenu.getInputGridSlots().forEach(slot -> slot.set(new ItemStack(Items.OAK_PLANKS)));
-                serverRequire(player.inventoryMenu.getResultSlot().getItem().is(Items.CRAFTING_TABLE), "server recipe manager computed crafting-table output");
-                player.inventoryMenu.broadcastFullState();
-            });
+            case 20 -> {
+                checkTransferFrame(screen, slot(9), slot(36));
+                onServer(player -> serverRequire(player.getInventory().getItem(9).isEmpty() && player.getInventory().getItem(0).getCount() == 20,
+                    "integrated server confirmed real shift-click result"));
+            }
             case 21 -> {
+                realClick(slot(36), true);
+                require(slot(9).getItem().getCount() == 20 && inventory(0).isEmpty(), "shift-click returns stack from hotbar");
+            }
+            case 22 -> {
+                checkTransferFrame(screen, slot(36), slot(9));
+                onServer(player -> {
+                    serverRequire(player.getInventory().getItem(9).getCount() == 20 && player.getInventory().getItem(0).isEmpty(),
+                        "integrated server confirmed return from hotbar");
+                    resetServer(player);
+                    player.inventoryMenu.getInputGridSlots().forEach(slot -> slot.set(new ItemStack(Items.OAK_PLANKS)));
+                    serverRequire(player.inventoryMenu.getResultSlot().getItem().is(Items.CRAFTING_TABLE), "server recipe manager computed crafting-table output");
+                    player.inventoryMenu.broadcastFullState();
+                });
+            }
+            case 23 -> {
                 require(slot(0).getItem().is(Items.CRAFTING_TABLE), "real crafting output synchronized from server recipe");
                 realClick(slot(0), false);
                 require(menu().getCarried().is(Items.CRAFTING_TABLE) && menu().getCraftSlots().isEmpty(), "real result-slot click immediately consumes ingredients");
                 require(RUNTIME.animations.active().stream().filter(a -> a.transition.type() == TransitionType.CRAFT).count() == 4,
                     "real recipe pickup routes four consumed ingredients into animations");
             }
-            case 22 -> onServer(player -> {
+            case 24 -> onServer(player -> {
                 serverRequire(player.inventoryMenu.getCarried().is(Items.CRAFTING_TABLE) && player.inventoryMenu.getCraftSlots().isEmpty(),
                     "integrated server confirmed real crafting pickup");
                 resetServer(player);
                 player.inventoryMenu.getInputGridSlots().forEach(slot -> slot.set(new ItemStack(Items.OAK_PLANKS)));
                 player.inventoryMenu.broadcastFullState();
             });
-            case 23 -> {
+            case 25 -> {
                 require(slot(0).getItem().is(Items.CRAFTING_TABLE), "second real recipe synchronized for shift crafting");
                 realClick(slot(0), true);
                 require(menu().getCraftSlots().isEmpty() && menu().getCarried().isEmpty()
                     && mc.player.getInventory().countItem(Items.CRAFTING_TABLE) == 1, "real shift-click crafting predicts inventory result");
                 require(RUNTIME.animations.active().stream().anyMatch(a -> a.transition.type() == TransitionType.CRAFT), "real shift crafting creates ingredient animations");
             }
-            case 24 -> onServer(player -> serverRequire(player.inventoryMenu.getCraftSlots().isEmpty()
+            case 26 -> onServer(player -> serverRequire(player.inventoryMenu.getCraftSlots().isEmpty()
                 && player.getInventory().countItem(Items.CRAFTING_TABLE) == 1, "integrated server confirmed real shift crafting"));
-            case 25 -> { pass("expanded gameplay complete"); return true; }
+            case 27 -> {
+                mc.gui.setScreen(null);
+                onServer(player -> {
+                    resetServer(player);
+                    player.setGameMode(net.minecraft.world.level.GameType.CREATIVE);
+                    player.getInventory().setItem(9, new ItemStack(Items.APPLE, 12));
+                    player.inventoryMenu.broadcastFullState();
+                });
+            }
+            case 28 -> {
+                creative = new CreativeModeInventoryScreen(mc.player, mc.player.connection.enabledFeatures(), false);
+                mc.gui.setScreen(creative);
+                var select = CreativeModeInventoryScreen.class.getDeclaredMethod("selectTab", CreativeModeTab.class);
+                select.setAccessible(true);
+                select.invoke(creative, CreativeModeTabs.tabs().stream().filter(tab -> tab.getType() == CreativeModeTab.Type.INVENTORY)
+                    .findFirst().orElseThrow());
+            }
+            case 29 -> {
+                var menu = creative.getMenu();
+                require(creative.isInventoryOpen() && RUNTIME.canAnimateSlot(creative, menu.getSlot(9))
+                    && RUNTIME.canAnimateSlot(creative, menu.getSlot(36)), "creative player slots have distinct native endpoints");
+                realClick(creative, menu.getSlot(9), true);
+                require(menu.getSlot(9).getItem().isEmpty() && inventory(0).getCount() == 12,
+                    "creative shift-click predicts hotbar transfer");
+            }
+            case 30 -> {
+                checkTransferFrame(creative, creative.getMenu().getSlot(9), creative.getMenu().getSlot(36));
+                onServer(player -> serverRequire(player.getInventory().getItem(9).isEmpty() && player.getInventory().getItem(0).getCount() == 12,
+                    "integrated server confirmed creative shift-click"));
+            }
+            case 31 -> { pass("expanded gameplay complete"); return true; }
             default -> { return true; }
         }
         next = System.nanoTime() + (step >= 19 ? 450_000_000L : 180_000_000L);
         return false;
     }
+    // Exercise the screen's own extraction path. A queued animation alone can hide both slots without drawing the item.
+    private static void checkTransferFrame(AbstractContainerScreen<?> view, Slot from, Slot to) throws Exception {
+        var frame = new TextureCompositor.CaptureState();
+        view.extractRenderState(new GuiGraphicsExtractor(Minecraft.getInstance(), frame, 0, 0), 0, 0, 0);
+        var layout = (ContainerScreenAccess) view;
+        int x = layout.animatedinventory$left() + from.x + 8;
+        int top = layout.animatedinventory$top() + Math.min(from.y, to.y) + 8;
+        int bottom = top + Math.abs(from.y - to.y);
+        var centers = frame.snapshot().commands().stream().filter(GuiItemRenderState.class::isInstance)
+            .map(GuiItemRenderState.class::cast)
+            .map(item -> item.pose().transformPosition(item.x() + 8, item.y() + 8, new org.joml.Vector2f()))
+            .filter(point -> Math.abs(point.x - x) < 1 && point.y >= top - 1 && point.y <= bottom + 1).toList();
+        require(centers.size() == 1 && centers.getFirst().y > top && centers.getFirst().y < bottom,
+            "one rendered stack between " + VanillaInventoryProvider.id(from) + " and " + VanillaInventoryProvider.id(to) + " " + centers);
+    }
     private static void realClick(Slot slot, boolean shift) throws Exception {
-        mouse(slot);
-        var a = (ContainerScreenAccess) screen;
+        realClick(screen, slot, shift);
+    }
+    private static void realClick(AbstractContainerScreen<?> view, Slot slot, boolean shift) throws Exception {
+        mouse(view, slot);
+        var a = (ContainerScreenAccess) view;
         var event = new net.minecraft.client.input.MouseButtonEvent(a.animatedinventory$left() + slot.x + 8,
             a.animatedinventory$top() + slot.y + 8, new net.minecraft.client.input.MouseButtonInfo(
                 com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT, shift ? com.mojang.blaze3d.platform.InputConstants.MOD_SHIFT : 0));
-        screen.mouseClicked(event, false); screen.mouseReleased(event);
+        view.mouseClicked(event, false); view.mouseReleased(event);
     }
     private static void onServer(java.util.function.Consumer<net.minecraft.server.level.ServerPlayer> action) {
         var mc = Minecraft.getInstance(); var id = mc.player.getUUID();
@@ -245,7 +311,10 @@ public final class GameplayValidation {
         return (Set<Slot>) field(AbstractContainerScreen.class, "quickCraftSlots").get(screen);
     }
     private static void mouse(Slot slot) throws Exception {
-        var mc = Minecraft.getInstance(); var access = (ContainerScreenAccess) screen;
+        mouse(screen, slot);
+    }
+    private static void mouse(AbstractContainerScreen<?> view, Slot slot) throws Exception {
+        var mc = Minecraft.getInstance(); var access = (ContainerScreenAccess) view;
         double x = access.animatedinventory$left() + slot.x + 8;
         double y = access.animatedinventory$top() + slot.y + 8;
         field(mc.mouseHandler.getClass(), "xpos").setDouble(mc.mouseHandler, x * mc.getWindow().getScreenWidth() / mc.getWindow().getGuiScaledWidth());
