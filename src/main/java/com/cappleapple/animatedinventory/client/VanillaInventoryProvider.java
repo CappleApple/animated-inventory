@@ -1,6 +1,7 @@
 package com.cappleapple.animatedinventory.client;
 
 import com.cappleapple.animatedinventory.api.animation.Bounds;
+import com.cappleapple.animatedinventory.mixin.CreativeSlotAccess;
 import com.cappleapple.animatedinventory.api.inventory.*;
 import com.cappleapple.animatedinventory.client.compat.bundlednotsiloed.BundledCompatibility;
 import net.minecraft.client.gui.screens.Screen;
@@ -12,7 +13,11 @@ import java.util.*;
 import com.cappleapple.animatedinventory.client.compat.sophisticated.*;
 
 public final class VanillaInventoryProvider implements InventoryViewProvider {
-    public static String id(Slot slot) { return "slot:" + slot.index; }
+    // Creative inserts wrappers directly into the menu list, leaving their own index unset.
+    private static Slot backingSlot(Slot slot) {
+        return slot instanceof CreativeSlotAccess wrapper ? wrapper.animatedinventory$target() : slot;
+    }
+    public static String id(Slot slot) { return "slot:" + backingSlot(slot).index; }
     public static List<Slot> slots(AbstractContainerScreen<?> screen) {
         return screen instanceof SophisticatedView && screen.getMenu() instanceof SophisticatedMenu menu
                 ? menu.animatedinventory$allSlots() : screen.getMenu().slots;
@@ -21,7 +26,8 @@ public final class VanillaInventoryProvider implements InventoryViewProvider {
     public static boolean ownsSlot(AbstractContainerScreen<?> screen, Slot slot) {
         if (slot == null) return false;
         List<Slot> slots = slots(screen);
-        return slot.index >= 0 && slot.index < slots.size() && slots.get(slot.index) == slot;
+        int index = backingSlot(slot).index;
+        return index >= 0 && index < slots.size() && slots.get(index) == slot;
     }
     @Override public String id() { return "animatedinventory:vanilla"; }
     @Override public boolean supports(Screen screen) { return screen instanceof AbstractContainerScreen<?>; }
@@ -55,11 +61,12 @@ public final class VanillaInventoryProvider implements InventoryViewProvider {
         for (Slot slot : slots(container)) {
             if (!eligible(screen, slot)) continue;
             boolean player = slot.container instanceof Inventory;
+            int inventoryIndex = player ? backingSlot(slot).getContainerSlot() : -1;
             Bounds bounds = Bounds.item(container.getGuiLeft() + slot.x, container.getGuiTop() + slot.y);
             items.add(new VisualItem(id(slot), slot.getItem(), bounds, player ? "player" : "container",
                     slot.isActive() && viewport.intersects(bounds) && (!(screen instanceof SophisticatedView view) || view.animatedinventory$visible(slot)),
                     !BundledCompatibility.customProjection(slot, projection) && (!(screen instanceof SophisticatedView view) || view.animatedinventory$allows(slot)),
-                    player && slot.getContainerSlot() >= 36 && slot.getContainerSlot() <= 40,
+                    inventoryIndex >= 36 && inventoryIndex <= 40,
                     null, null, null, null));
         }
         items.add(new VisualItem("cursor", container.getMenu().getCarried(), Bounds.item(mouseX - 8, mouseY - 8), "cursor"));

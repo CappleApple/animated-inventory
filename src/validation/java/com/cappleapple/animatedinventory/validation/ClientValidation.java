@@ -33,6 +33,7 @@ public final class ClientValidation {
     private static int age, scenario = -1;
     private static long next, started = System.nanoTime();
     private static String screenshot;
+    private static long transferStarted;
     private static AbstractContainerScreen<?> testScreen;
     private static CustomViewFixture custom;
     private static AutoCloseable registration;
@@ -91,6 +92,12 @@ public final class ClientValidation {
                 }
                 require(ClientRuntime.INSTANCE.snapshot() != null, "snapshot created: " + CASES[scenario]);
                 screenshot = CASES[scenario] + "-idle";
+            } else if (age == 2 && testScreen instanceof CreativeModeInventoryScreen creative) {
+                var select = CreativeModeInventoryScreen.class.getDeclaredMethod("selectTab", CreativeModeTab.class);
+                select.setAccessible(true);
+                select.invoke(creative, CreativeModeTabs.tabs().stream().filter(tab -> tab.getType() == CreativeModeTab.Type.INVENTORY)
+                        .findFirst().orElseThrow());
+                require(creative.isInventoryOpen(), "opened creative player inventory");
             } else if (age == 2 && scenario < 14) {
                 // Seed a source and target, then perform a real vanilla menu transaction on the isolated client menu.
                 var menu = testScreen.getMenu();
@@ -120,8 +127,15 @@ public final class ClientValidation {
             } else if (age == 4) {
                 testScreen.getMenu().setCarried(ItemStack.EMPTY);
                 ClientRuntime.INSTANCE.invalidate(testScreen, false);
-                screenshot = CASES[scenario] + "-hover-behind";
+                if (testScreen instanceof InventoryScreen || testScreen instanceof CreativeModeInventoryScreen) {
+                    playerQuickMove(mc);
+                } else screenshot = CASES[scenario] + "-hover-behind";
             } else if (age == 5) {
+                if (transferStarted != 0) {
+                    require(screenshot == null, "captured player quick move before resize");
+                    movement("slot:9", "slot:36", CASES[scenario] + " quick move");
+                    transferStarted = 0;
+                }
                 long before = AnimatedInventoryApi.owner(mc.screen);
                 mc.screen.resize(mc, mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScaledHeight());
                 require(AnimatedInventoryApi.owner(mc.screen) != before, "resize renews owner: " + CASES[scenario]);
@@ -165,6 +179,23 @@ public final class ClientValidation {
                 open(mc, CASES[scenario]);
             }
         } catch (Throwable error) { finish(mc, error); }
+    }
+
+    private static void playerQuickMove(Minecraft mc) throws Exception {
+        mc.player.getInventory().clearContent();
+        var menu = testScreen.getMenu();
+        var from = menu.getSlot(9);
+        from.set(new ItemStack(Items.APPLE, 12));
+        ClientRuntime.INSTANCE.invalidate(testScreen, false);
+        if (testScreen instanceof CreativeModeInventoryScreen) {
+            // The creative screen delegates to the underlying player menu using the wrapped slot.
+            var handler = CreativeModeInventoryScreen.class.getDeclaredMethod("slotClicked", Slot.class, int.class, int.class, ClickType.class);
+            handler.setAccessible(true);
+            handler.invoke(testScreen, from, from.index, 0, ClickType.QUICK_MOVE);
+        } else click(mc, from, 0, ClickType.QUICK_MOVE);
+        require(from.getItem().isEmpty() && menu.getSlot(36).getItem().getCount() == 12, CASES[scenario] + " quick move updates both slots");
+        transferStarted = System.nanoTime();
+        screenshot = CASES[scenario] + "-player-quick-move";
     }
 
     /** Regression cases exercise actual native Slot renders with BNS installed, including non-hotbar endpoints. */
@@ -551,11 +582,25 @@ public final class ClientValidation {
     }
     @SubscribeEvent public static void frame(ScreenEvent.Render.Post event) {
         if (screenshot == null || done || !Boolean.getBoolean("animatedinventory.validation")) return;
+        if (transferStarted != 0 && System.nanoTime() - transferStarted < 100_000_000L) return;
         try {
             event.getGuiGraphics().flush();
             Files.createDirectories(OUTPUT);
             try (var pixels = Screenshot.takeScreenshot(Minecraft.getInstance().getMainRenderTarget())) {
                 pixels.writeToFile(OUTPUT.resolve(screenshot + ".png"));
+                if (transferStarted != 0) {
+                    Slot from = testScreen.getMenu().getSlot(9), to = testScreen.getMenu().getSlot(36);
+                    double scale = Minecraft.getInstance().getWindow().getGuiScale();
+                    int red = 0;
+                    int left = (int)((testScreen.getGuiLeft() + from.x) * scale);
+                    int start = (int)((testScreen.getGuiTop() + from.y + 16) * scale);
+                    int end = (int)((testScreen.getGuiTop() + to.y) * scale);
+                    for (int y = start; y < end; y++) for (int x = left; x < left + 16 * scale; x++) {
+                        int color = pixels.getPixelRGBA(x, y);
+                        if ((color & 255) > ((color >>> 8) & 255) + 60) red++;
+                    }
+                    require(red > 10, CASES[scenario] + " apple visible between grid and hotbar in framebuffer");
+                }
                 if (screenshot.equals("bns-stowed-grid-fade")) {
                     Slot first = playerSlot(Minecraft.getInstance(), 9), last = playerSlot(Minecraft.getInstance(), 35);
                     double scale = Minecraft.getInstance().getWindow().getGuiScale();

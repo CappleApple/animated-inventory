@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.8 - 2026-12-25
+
+### Fixed
+- Fixed missing item animations on the Survival Inventory tab in Creative mode.
+
 ## 1.0.7 - 2026-09-18
 
 ### Fixed

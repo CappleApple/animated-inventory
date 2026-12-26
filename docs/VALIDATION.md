@@ -4,6 +4,10 @@ This file describes the current test setup for Animated Inventory and the scenar
 
 Raw logs and screenshots are kept under `docs/evidence/` and `docs/images/` for debugging regressions. They are supporting artifacts, not a claim that every mod/menu combination has been exhaustively tested.
 
+## Player inventory transfers - 1.0.8
+
+The development client moves 12 apples from the inventory grid to the hotbar in Survival and on the Survival Inventory tab in Creative. The fixture checks the slot counts, looks for the apple between rows in the framebuffer and verifies that only one renderer owns the moving stack. These checks use a local menu and do not verify a remote server.
+
 ## Opening contents - 1.0.7
 
 A controlled client regression delays a vanilla content packet until the empty chest slots have rendered, then delivers it through `ClientPacketListener.handleContainerContent`. The previous code fails because it creates an arrival transaction for the initial contents. With the fix, **18 assertions pass** across opening and reopening, full native stack visibility, unrelated menu synchronization, resizing, later full-content updates and pickup animations. The first populated-frame capture was inspected; remote multiplayer timing has not been manually tested.
