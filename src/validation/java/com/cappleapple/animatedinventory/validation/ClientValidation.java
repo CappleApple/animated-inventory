@@ -11,6 +11,7 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.inventory.*;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
@@ -70,7 +71,10 @@ public final class ClientValidation {
                 require(net.minecraftforge.versions.forge.ForgeVersion.getVersion().equals("47.4.10"),"recommended Forge 47.4.10 is loaded");
                 String source=AnimatedInventory.class.getProtectionDomain().getCodeSource().getLocation().toString();
                 RESULTS.add("SOURCE "+source);
-                if(Boolean.getBoolean("animatedinventory.productionValidation")) require(source.contains("animatedinventory-forge-1.20.1-1.1.1.jar"),"production release jar supplies mod classes");
+                if(Boolean.getBoolean("animatedinventory.productionValidation")) {
+                    var version=net.minecraftforge.fml.ModList.get().getModContainerById(AnimatedInventory.MOD_ID).orElseThrow().getModInfo().getVersion();
+                    require(source.contains("animatedinventory-forge-1.20.1-"+version+".jar"),"production release jar supplies mod classes");
+                }
                 auditLanguage("en_us");
                 booted=true; mc.getTutorial().setStep(net.minecraft.client.tutorial.TutorialSteps.NONE); mc.options.pauseOnLostFocus=false; mc.options.framerateLimit().set(60);
                 mc.createWorldOpenFlows().createFreshLevel("animatedinventory-audit-"+System.currentTimeMillis(),
@@ -89,7 +93,7 @@ public final class ClientValidation {
         Minecraft mc=mc(); ClientRuntime r=runtime();
         switch(phase) {
             case 0 -> {
-                ClientConfig.ENABLED.set(true); ClientConfig.REDUCE_MOTION.set(false);
+                ClientConfig.ENABLED.set(true); ClientConfig.REDUCE_MOTION.set(false); ClientConfig.SPEED.set(1.0);
                 ClientConfig.MOVE_MS.set(1000); ClientConfig.PICKUP_MS.set(1000); ClientConfig.PLACE_MS.set(1000); ClientConfig.QUICK_MS.set(1000); ClientConfig.CRAFT_MS.set(1000);
                 ClientConfig.OPEN_MS.set(1000); ClientConfig.CLOSE_MS.set(1000); ClientConfig.HOTBAR_MS.set(1000);
                 server(player->{
@@ -274,9 +278,70 @@ public final class ClientValidation {
             }
             case 32 -> { auditLanguage("fr_fr fallback"); mc.setScreen(new ClientConfigScreen(null)); }
             case 33 -> { capture("config-french-fallback"); mc.getLanguageManager().setSelected("en_us"); mc.options.languageCode="en_us"; pending=mc.reloadResourcePacks(); }
-            case 34 -> { require(r.enabled(),"client remains healthy after language reloads and config edits"); finish(null); }
+            case 34 -> {
+                require(r.enabled(),"client remains healthy after language reloads and config edits");
+                // Distinct durations expose a missed QUICK_MOVE hook even if the next tick infers a transfer.
+                ClientConfig.SPEED.set(1.0); ClientConfig.MOVE_MS.set(140); ClientConfig.QUICK_MS.set(1000);
+                mc.setScreen(null);
+                server(player->{
+                    player.getInventory().clearContent();
+                    player.inventoryMenu.getSlot(9).set(new ItemStack(Items.APPLE,17));
+                    player.inventoryMenu.broadcastFullState();
+                });
+            }
+            case 35 -> { screen=new InventoryScreen(mc.player); mc.setScreen(screen); }
+            case 36 -> quickMove("Survival",9,36);
+            case 37 -> {
+                verifyMotion("Survival",9,36);
+                mc.setScreen(null);
+                server(player->{
+                    require(player.inventoryMenu.getSlot(9).getItem().isEmpty() && player.inventoryMenu.getSlot(36).getItem().getCount()==17,"server confirms Survival grid to hotbar transfer");
+                    player.setGameMode(GameType.CREATIVE);
+                });
+            }
+            case 38 -> {
+                screen=new CreativeModeInventoryScreen(mc.player,mc.player.connection.enabledFeatures(),false);
+                mc.setScreen(screen);
+                ((CreativeTabAccess)screen).validation$selectTab(BuiltInRegistries.CREATIVE_MODE_TAB.getOrThrow(CreativeModeTabs.INVENTORY));
+            }
+            case 39 -> {
+                require(((CreativeModeInventoryScreen)screen).isInventoryOpen(),"Creative player inventory tab is active");
+                require(screen.getMenu().getSlot(9).index==0 && screen.getMenu().getSlot(36).index==0,"Creative player slots retain their shared vanilla index");
+                quickMove("Creative",36,9);
+            }
+            case 40 -> {
+                verifyMotion("Creative",36,9);
+                server(player->require(player.inventoryMenu.getSlot(36).getItem().isEmpty() && player.inventoryMenu.getSlot(9).getItem().getCount()==17,"server confirms Creative hotbar to grid transfer"));
+                delay=22;
+            }
+            case 41 -> {
+                require(r.normalStack(screen,"slot:9",stack(9)).getCount()==17 && !hasDestination("slot:9"),"Creative destination returns to native rendering");
+                finish(null);
+            }
             default -> throw new IllegalStateException("Unexpected phase "+phase);
         }
+    }
+
+    private static void quickMove(String mode,int from,int to) {
+        require(runtime().enabled() && stack(from).is(Items.APPLE) && stack(from).getCount()==17 && stack(to).isEmpty(),mode+" quick move starts with an occupied source and empty target");
+        RenderTrace.movingAppleY.clear();
+        mouseSlot(from);
+        click(from,0,ClickType.QUICK_MOVE);
+        require(stack(from).isEmpty() && stack(to).getCount()==17 && carried().isEmpty(),mode+" quick move predicts the transfer immediately");
+        var movement=runtime().animations.destination("slot:"+to,System.nanoTime());
+        require(movement!=null && ("slot:"+from).equals(movement.transition.sourceId()) && movement.transition.type()==TransitionType.MOVE
+                && movement.duration==ClientConfig.nanos(ClientConfig.QUICK_MS.get()),mode+" quick move animates the correct source and destination");
+        require(runtime().normalStack(screen,"slot:"+to,stack(to)).isEmpty(),mode+" destination suppresses the moving copy");
+        delay=5;
+    }
+
+    private static void verifyMotion(String mode,int from,int to) throws Exception {
+        int start=screen.getGuiTop()+screen.getMenu().getSlot(from).y+8;
+        int end=screen.getGuiTop()+screen.getMenu().getSlot(to).y+8;
+        var samples=RenderTrace.movingAppleY.stream().filter(y->y>Math.min(start,end)+1 && y<Math.max(start,end)-1).toList();
+        require(samples.size()>=2 && (samples.get(samples.size()-1)-samples.get(0))*Integer.signum(end-start)>1,
+                mode+" foreground draws the moving stack at distinct positions between slots");
+        capture("quick-move-"+mode.toLowerCase(Locale.ROOT));
     }
 
     private static void server(Consumer<ServerPlayer> action) {

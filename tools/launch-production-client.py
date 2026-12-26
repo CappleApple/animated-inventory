@@ -3,6 +3,7 @@ from pathlib import Path
 import argparse, hashlib, json, os, shutil, subprocess, urllib.request, zipfile
 
 ROOT=Path(__file__).resolve().parents[1]
+VERSION=next(line.split('=',1)[1] for line in (ROOT/'gradle.properties').read_text().splitlines() if line.startswith('mod_version='))
 GAME=ROOT/'run-production-client'
 LIB=GAME/'libraries'
 CACHE=Path.home()/'.gradle/caches'
@@ -93,7 +94,7 @@ def main():
     print('Prepared official Forge47.4.10 production client with',len(artifacts),'libraries',flush=True)
     if cli.prepare_only: return
     mods=GAME/'mods'; mods.mkdir(exist_ok=True)
-    for filename in ['animatedinventory-forge-1.20.1-1.1.1.jar','animatedinventory-forge-1.20.1-1.1.1-validation.jar']:
+    for filename in [f'animatedinventory-forge-1.20.1-{VERSION}.jar',f'animatedinventory-forge-1.20.1-{VERSION}-validation.jar']:
         shutil.copy2(ROOT/'build/libs'/filename,mods/filename)
     (GAME/'config').mkdir(exist_ok=True)
     (GAME/'config/fml.toml').write_text('earlyWindowControl=false\n')

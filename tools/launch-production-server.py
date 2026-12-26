@@ -2,6 +2,7 @@
 from pathlib import Path
 import argparse, os, re, shutil, subprocess
 ROOT=Path(__file__).resolve().parents[1]
+VERSION=next(line.split('=',1)[1] for line in (ROOT/'gradle.properties').read_text().splitlines() if line.startswith('mod_version='))
 GAME=ROOT/'run-production-server'
 parser=argparse.ArgumentParser(); parser.add_argument('--world',default='validation-world'); options=parser.parse_args()
 if not re.fullmatch(r'[A-Za-z0-9_-]+',options.world): raise SystemExit('Use a simple disposable world directory name.')
@@ -9,7 +10,7 @@ JAVA=Path(os.environ.get('JAVA_HOME',str(Path.home()/'.gradle/jdks/eclipse_adopt
 arguments=GAME/'libraries/net/minecraftforge/forge/1.20.1-47.4.10/win_args.txt'
 if not arguments.exists(): raise SystemExit('Install the official Forge47.4.10 server into run-production-server first.')
 (GAME/'mods').mkdir(exist_ok=True)
-for name in ['animatedinventory-forge-1.20.1-1.1.1.jar','animatedinventory-forge-1.20.1-1.1.1-validation.jar']:
+for name in [f'animatedinventory-forge-1.20.1-{VERSION}.jar',f'animatedinventory-forge-1.20.1-{VERSION}-validation.jar']:
     shutil.copy2(ROOT/'build/libs'/name,GAME/'mods'/name)
 (GAME/'eula.txt').write_text('eula=true\n')
 (GAME/'server.properties').write_text('level-name='+options.world+'\nlevel-type=minecraft:flat\ngenerate-structures=false\nonline-mode=false\nserver-ip=127.0.0.1\nserver-port=25912\nview-distance=2\nsimulation-distance=2\nmax-tick-time=120000\n')

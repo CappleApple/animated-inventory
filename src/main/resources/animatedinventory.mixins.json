@@ -6,6 +6,8 @@
   "client": [
     "ContainerScreenMixin",
     "ContainerScreenAccess",
+    "CreativeSlotAccess",
+    "CreativeInventoryScreenMixin",
     "HotbarMixin",
     "CraftingResultMixin",
     "ClientPacketListenerMixin",

@@ -1,5 +1,11 @@
 # Validation: Minecraft 1.20.1 Forge
 
+## Shift-click regression in 1.1.2
+
+All 97 unit tests passed. The client invoked the native quick-move handler from the grid to the hotbar in Survival and in reverse on the Survival Inventory tab in Creative. It checked that the item moved through multiple positions and that the destination hid its copy during travel. The integrated server confirmed both transfers.
+
+## 1.1.1 validation
+
 Validated on **September 20, 2026** with **Animated Inventory 1.1.1**, **Forge 47.4.10**, and **Java 17**. Forge 47.4.10 was the [official recommended 1.20.1 release](https://files.minecraftforge.net/net/minecraftforge/forge/index_1.20.1.html) at validation time.
 
 | Check | Result | Evidence |
